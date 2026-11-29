@@ -32,6 +32,7 @@ export async function GET(req) {
         awb: p.awb || '',
         platform: p.platform || '',
         hasLabel: !!p.label?.url,
+        hasManifest: !!p.manifest?.url,
         photoCount: photoCount[String(p._id)] || 0,
         status: p.status,
         unit: p.unit,

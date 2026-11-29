@@ -18,6 +18,9 @@ export default function TopNav() {
         <Link href="/photos" className={path === '/photos' ? 'active' : ''}>
           Photo library
         </Link>
+        <Link href="/labels" className={path === '/labels' ? 'active' : ''}>
+          Label print
+        </Link>
       </nav>
       <div className="spacer" />
       <button className="btn ghost sm" onClick={logout}>

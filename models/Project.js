@@ -18,6 +18,9 @@ const ProjectSchema = new mongoose.Schema(
     payment: { type: String, default: '' },
     codAmount: { type: String, default: '' },
     label: { type: Mixed, default: null }, // { url, publicId, format, preview }
+    manifest: { type: Mixed, default: null }, // { url, publicId, format, preview, manifestId, date }
+    product: { type: String, default: '' },
+    sku: { type: String, default: '' },
     notes: { type: String, default: '' },
     status: { type: String, default: 'draft' }, // draft | ready | printed | delivered
     unit: { type: String, default: 'mm' },

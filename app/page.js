@@ -117,8 +117,8 @@ export default function Dashboard() {
             <div className="new-order-left">
               <h4>1 · Customer & order</h4>
               <p className="hint">
-                Upload the shipping label to fill this in automatically — or just type the order number, or only the customer&apos;s name.
-                Nothing here is required.
+                Upload the shipping label and/or manifest to fill this in automatically — or just type the order number, or only the
+                customer&apos;s name. Nothing here is required; you can add the label or manifest later inside the order.
               </p>
               <OrderDetails value={order} onChange={(patch) => setOrder((o) => ({ ...o, ...patch }))} />
             </div>
@@ -223,7 +223,8 @@ export default function Dashboard() {
                   </small>
                 )}
                 <small>
-                  {p.magnetCount} magnets · {p.photoCount} photos {p.hasLabel ? '· 📄 label' : ''} {p.platform ? `· ${p.platform}` : ''}
+                  {p.magnetCount} magnets · {p.photoCount} photos {p.hasLabel ? '· 📄 label' : ''} {p.hasManifest ? '· 📋 manifest' : ''}{' '}
+                  {p.platform ? `· ${p.platform}` : ''}
                 </small>
                 <small className="muted">
                   {p.frame?.width ? formatSize(p.frame.width, p.frame.height, p.unit || 'mm') : ''} · Updated {new Date(p.updatedAt).toLocaleDateString()}

@@ -15,7 +15,7 @@ export async function POST(req) {
   const body = await req.json().catch(() => ({}));
   const timestamp = Math.round(Date.now() / 1000);
   const base = process.env.CLOUDINARY_FOLDER || 'custom-magnets';
-  const folder = body.kind === 'label' ? `${base}/labels` : base;
+  const folder = body.kind === 'label' ? `${base}/labels` : body.kind === 'manifest' ? `${base}/manifests` : base;
   const signature = cloudinary.utils.api_sign_request({ timestamp, folder }, CLOUDINARY_API_SECRET);
   return NextResponse.json({ timestamp, folder, signature, apiKey: CLOUDINARY_API_KEY, cloudName: CLOUDINARY_CLOUD_NAME });
 }

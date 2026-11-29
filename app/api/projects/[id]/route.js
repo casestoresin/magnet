@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 
 const EDITABLE = [
   'orderNumber', 'address', 'city', 'state', 'pincode', 'platform', 'courier', 'awb', 'payment', 'codAmount', 'label',
+  'manifest', 'product', 'sku',
   'name', 'customer', 'phone', 'notes', 'status', 'unit', 'page', 'frame', 'grid', 'marks', 'layoutMode', 'items', 'pageCount', 'slots'];
 
 export async function GET(req, { params }) {
@@ -50,6 +51,7 @@ export async function DELETE(req, { params }) {
       const photos = await Photo.find({ project: id }).lean();
       const ids = photos.map((p) => p.publicId);
       if (project.label?.publicId) ids.push(project.label.publicId);
+      if (project.manifest?.publicId) ids.push(project.manifest.publicId);
       for (let i = 0; i < ids.length; i += 100) {
         await cloudinary.api.delete_resources(ids.slice(i, i + 100)).catch((e) => console.error('Cloudinary delete failed', e));
       }
