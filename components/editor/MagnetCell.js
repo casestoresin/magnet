@@ -90,6 +90,8 @@ function MagnetCell({ slot, frame, marks, uid, x, y, selected, problem, index, a
         {marks.outline && hasPhoto && (
           <Shape g={cut} fill="none" stroke={marks.outlineColor || '#999'} strokeWidth={marks.outlineWidth || 0.2} />
         )}
+        {/* empty magnet: show its real shape so shape / radius changes are visible before a photo is added */}
+        {!hasPhoto && <Shape g={cut} className="screen-only empty-shape" strokeWidth={0.35} strokeDasharray="1.2 0.8" />}
         <Shape g={cut} className="screen-only cut-guide" fill="none" strokeWidth={0.3} />
         {marks.safeArea && (
           <Shape g={safe} className="screen-only safe-guide" fill="none" strokeWidth={0.3} strokeDasharray="1.5 1" />

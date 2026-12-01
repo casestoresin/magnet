@@ -6,6 +6,7 @@ import { imageArea, placeImage, qualityLabel } from '@/lib/layout';
 import { thumbUrl } from '@/lib/image-url';
 import { SHAPES } from '@/lib/presets';
 import TextPanel from './TextPanel';
+import { CornerRadius } from './LeftPanel';
 import OrderDetails from '@/components/OrderDetails';
 import { formatSize } from '@/lib/units';
 
@@ -64,7 +65,7 @@ function FrameEditor({ project, selection, actions, unit }) {
         ⟳ Turn frame 90° ({f.width >= f.height ? 'make vertical ▯' : 'make horizontal ▭'})
       </button>
       <Select label="Shape" value={f.shape} onChange={(v) => setF({ shape: v })} options={SHAPES.map((s) => ({ value: s.id, label: s.name }))} />
-      {f.shape === 'rounded' && <UnitInput label="Corner radius" unit={unit} valueMM={f.radius || 0} onChange={(v) => setF({ radius: v })} />}
+      <CornerRadius frame={f} unit={unit} onChange={setF} />
       <UnitInput label="Bleed" unit={unit} valueMM={f.bleed} onChange={(v) => setF({ bleed: v })} />
       <button className="btn danger block" onClick={() => actions.deleteFrames(selection)}>
         🗑 Delete frame{items.length > 1 ? 's' : ''}

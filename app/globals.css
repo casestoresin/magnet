@@ -220,7 +220,12 @@ body.panning, body.panning .cell { cursor: grabbing !important; }
 .cut-guide { stroke: rgba(124,58,237,.35); }
 .cell.has-photo .cut-guide { stroke: rgba(255,255,255,.6); }
 .safe-guide { stroke: #22c55e; }
-.cell-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #a0a6b8; background: repeating-linear-gradient(45deg, #fafbfd, #fafbfd 6px, #f3f4f8 6px, #f3f4f8 12px); pointer-events: none; }
+.cell-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #a0a6b8; pointer-events: none; }
+.empty-shape { fill: #eef0f6; stroke: #b4b9c9; }
+.radius-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: -4px 0 8px; }
+.radius-quick button { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 4px 0; font-size: 11px; color: var(--muted); }
+.radius-quick button.on, .radius-quick button:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.cell.drop-over .empty-shape { fill: #dcfce7; stroke: #22c55e; }
 .cell-empty span { font-size: 22px; line-height: 1; }
 .cell-empty small { font-size: 10px; }
 .cell-warn { position: absolute; top: 3px; left: 3px; background: var(--danger); color: #fff; font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 4px; pointer-events: none; }

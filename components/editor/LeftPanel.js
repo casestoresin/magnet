@@ -4,7 +4,7 @@ import { useState } from 'react';
 import PhotoLibrary from '@/components/PhotoLibrary';
 import { UnitInput, NumberInput, ColorInput, Select, Toggle, Section } from '@/components/ui/Inputs';
 import { PAGE_PRESETS, FRAME_PRESETS, SHAPES } from '@/lib/presets';
-import { frameSizeToFitGrid, gapToFillPage } from '@/lib/layout';
+import { frameSizeToFitGrid, gapToFillPage, shapeHasCorners } from '@/lib/layout';
 import { displayValue, formatSize } from '@/lib/units';
 
 const TABS = [
@@ -231,15 +231,17 @@ function FrameTab({ project, patch, unit }) {
       <Section title="Shape">
         <div className="shape-grid">
           {SHAPES.map((s) => (
-            <button key={s.id} className={frame.shape === s.id ? 'active' : ''} onClick={() => patch('frame', { shape: s.id })}>
+            <button
+              key={s.id}
+              className={frame.shape === s.id ? 'active' : ''}
+              onClick={() => patch('frame', s.id === 'rounded' && !(frame.radius > 0) ? { shape: s.id, radius: 3 } : { shape: s.id })}
+            >
               <ShapeIcon shape={s.id} />
               <span>{s.name}</span>
             </button>
           ))}
         </div>
-        {frame.shape === 'rounded' && (
-          <UnitInput label="Corner radius" unit={unit} valueMM={frame.radius} onChange={(v) => patch('frame', { radius: v })} />
-        )}
+        <CornerRadius frame={frame} unit={unit} onChange={(obj) => patch('frame', obj)} />
       </Section>
 
       <Section title="Bleed / wrap">
@@ -465,6 +467,26 @@ function MarksTab({ project, patch, unit }) {
         )}
         <p className="hint">Keep faces and text inside the safe area so they don't get cut off.</p>
       </Section>
+    </>
+  );
+}
+
+// Corner radius for every shape except the circle. A rectangle with a radius becomes "Rounded".
+export function CornerRadius({ frame, unit, onChange }) {
+  if (!shapeHasCorners(frame.shape)) return <p className="hint">A circle / oval has no corners.</p>;
+  const value = frame.shape === 'rect' ? 0 : frame.radius || 0;
+  const set = (v) => onChange(frame.shape === 'rect' && v > 0 ? { shape: 'rounded', radius: v } : { radius: v });
+  return (
+    <>
+      <UnitInput label="Corner radius" unit={unit} valueMM={value} onChange={set} />
+      <div className="radius-quick">
+        {[0, 2, 4, 8].map((r) => (
+          <button key={r} className={Math.abs(value - r) < 0.05 ? 'on' : ''} onClick={() => set(r)}>
+            {r === 0 ? 'Sharp' : `${r} mm`}
+          </button>
+        ))}
+      </div>
+      {frame.shape === 'heart' && <p className="hint">On a heart the radius softens the bottom tip and the top notch.</p>}
     </>
   );
 }
