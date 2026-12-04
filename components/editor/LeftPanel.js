@@ -9,10 +9,10 @@ import { displayValue, formatSize } from '@/lib/units';
 
 const TABS = [
   { id: 'photos', icon: '🖼', label: 'Photos' },
-  { id: 'sheet', icon: '📄', label: 'Sheet' },
+  { id: 'sheet', icon: '📄', label: 'Paper' },
   { id: 'frame', icon: '⬜', label: 'Frame' },
   { id: 'grid', icon: '▦', label: 'Layout' },
-  { id: 'marks', icon: '✂', label: 'Marks' },
+  { id: 'marks', icon: '✂', label: 'Cut lines' },
 ];
 
 export default function LeftPanel({ project, patch, update, layout, lib, usage, onPhotoClick, onAutoFill, hasSelection, free, activePage, projectId, orderNumber }) {
@@ -42,7 +42,7 @@ export default function LeftPanel({ project, patch, update, layout, lib, usage, 
           />
         )}
         {tab === 'sheet' && <SheetTab project={project} patch={patch} unit={unit} />}
-        {tab === 'frame' && <FrameTab project={project} patch={patch} unit={unit} free={free} />}
+        {tab === 'frame' && <FrameTab project={project} patch={patch} update={update} unit={unit} free={free} />}
         {tab === 'grid' && (
           <>
             <Section title="Layout type">
@@ -101,12 +101,12 @@ function PhotosTab({ lib, usage, onPhotoClick, onAutoFill, hasSelection, project
               setPicked([]);
             }}
           >
-            Auto-fill {pickedPhotos.length * copies} magnet(s)
+            Place {pickedPhotos.length * copies} photo(s) on magnets
           </button>
         </div>
       )}
       <button className="btn ghost block" onClick={() => setPicked(lib.photos.map((p) => p._id))}>
-        Tick all photos
+        Select all photos
       </button>
       <PhotoLibrary
         lib={lib}
@@ -186,9 +186,10 @@ function SheetTab({ project, patch, unit }) {
   );
 }
 
-function FrameTab({ project, patch, unit }) {
+function FrameTab({ project, patch, update, unit }) {
   const { frame } = project;
   const isFree = project.layoutMode === 'free';
+  const nonAuto = (project.slots || []).filter((s) => s && s.url && s.fit !== 'auto').length;
 
   const setPreset = (id) => {
     const p = FRAME_PRESETS.find((x) => x.id === id);
@@ -255,6 +256,34 @@ function FrameTab({ project, patch, unit }) {
           Flat magnets: 1–3 mm so a slightly off cut doesn't show white. Button / badge magnets: use the wrap size (e.g. 6 mm for a
           58 mm button).
         </p>
+      </Section>
+
+      <Section title="Photo sharpness">
+        <NumberInput
+          label="Sharp print size (DPI)"
+          value={project.photoDpi || 300}
+          min={100}
+          max={600}
+          step={10}
+          onChange={(v) => update((p) => ({ ...p, photoDpi: v }))}
+        />
+        <p className="hint">
+          With <b>Auto</b> fit, a photo fills the card only if it is at least the card size at this DPI. Smaller photos keep their original
+          size (not enlarged) so they print sharp. 300 = sharp, 200 = good, 150 = acceptable.
+        </p>
+        {nonAuto > 0 && (
+          <button
+            className="btn ghost block"
+            onClick={() =>
+              update((p) => ({
+                ...p,
+                slots: p.slots.map((s) => (s && s.url && s.fit !== 'auto' ? { ...s, fit: 'auto', zoom: 1, ox: 0, oy: 0 } : s)),
+              }))
+            }
+          >
+            Use Auto for all {nonAuto} photo(s) in this order
+          </button>
+        )}
       </Section>
 
       <Section title="White border (Polaroid style)">

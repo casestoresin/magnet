@@ -9,16 +9,16 @@ export default function TopNav() {
   return (
     <header className="topnav">
       <Link href="/" className="brand">
-        🧲 Magnet Studio
+        <span aria-hidden="true">🧲</span> Magnet Studio
       </Link>
       <nav>
-        <Link href="/" className={path === '/' ? 'active' : ''}>
-          Projects
+        <Link href="/" className={path === '/' ? 'active' : ''} aria-current={path === '/' ? 'page' : undefined}>
+          Orders
         </Link>
-        <Link href="/photos" className={path === '/photos' ? 'active' : ''}>
+        <Link href="/photos" className={path === '/photos' ? 'active' : ''} aria-current={path === '/photos' ? 'page' : undefined}>
           Photo library
         </Link>
-        <Link href="/labels" className={path === '/labels' ? 'active' : ''}>
+        <Link href="/labels" className={path === '/labels' ? 'active' : ''} aria-current={path === '/labels' ? 'page' : undefined}>
           Label print
         </Link>
       </nav>

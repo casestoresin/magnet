@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { uploadLabel } from '@/lib/api';
+import { api, uploadLabel } from '@/lib/api';
 import { parseLabel, parseManifest } from '@/lib/label-parse';
 
 export const ORDER_FIELDS = ['orderNumber', 'platform', 'customer', 'phone', 'address', 'city', 'state', 'pincode', 'courier', 'awb', 'payment', 'codAmount', 'product', 'sku'];
@@ -26,6 +26,8 @@ function labelToFields(p) {
   };
 }
 
+const FIELD_NAMES = { orderNumber: 'Order number', platform: 'Platform', customer: 'Customer', phone: 'Phone', address: 'Address', city: 'City', state: 'State', pincode: 'Pincode', courier: 'Courier', awb: 'AWB', payment: 'Payment', codAmount: 'COD amount', product: 'Product', sku: 'SKU' };
+
 const nonEmpty = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
 
 // One uploaded document (label or manifest): thumbnail + actions, or a drop zone
@@ -44,7 +46,12 @@ function DocBox({ title, icon, hint, doc, busy, onPick, onReread, onRemove, inpu
       />
       {doc?.url ? (
         <div className="label-box">
-          <a href={doc.preview || doc.url} target="_blank" rel="noreferrer" title={`Open ${title.toLowerCase()}`}>
+          <a
+            href={doc.publicId && doc.format === 'pdf' ? api.fileUrl(doc.publicId, 'pdf') : doc.preview || doc.url}
+            target="_blank"
+            rel="noreferrer"
+            title={`Open the original ${title.toLowerCase()}`}
+          >
             <img src={doc.preview || doc.url} alt={title} />
           </a>
           <div className="label-actions">
@@ -89,7 +96,7 @@ function DocBox({ title, icon, hint, doc, busy, onPick, onReread, onRemove, inpu
  * value: the order fields + label + manifest; onChange(patch) merges into it.
  * Files are read in the browser: PDF text directly, photos via OCR.
  */
-export default function OrderDetails({ value, onChange, compact = false }) {
+export default function OrderDetails({ value, onChange, compact = false, orderId = null }) {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [filled, setFilled] = useState([]);
@@ -101,15 +108,41 @@ export default function OrderDetails({ value, onChange, compact = false }) {
   const label = value.label;
   const manifest = value.manifest;
 
-  const fill = (fields) => {
+  // Put read values into the form. Empty fields are filled straight away; fields he already
+  // typed are only replaced after asking. A new order number that another order already uses is flagged.
+  const fill = async (fields) => {
     const found = nonEmpty(fields);
-    setFilled(Object.keys(found));
-    onChange(found);
-    return Object.keys(found).length;
+    const differs = Object.keys(found).filter((k) => value[k] && String(value[k]).trim() !== String(found[k]).trim());
+    let use = found;
+    if (differs.length) {
+      const list = differs.map((k) => `• ${FIELD_NAMES[k] || k}: "${value[k]}" → "${found[k]}"`).join('\n');
+      if (!confirm(`The file has different values for:\n${list}\n\nOK = replace them · Cancel = keep what is typed (only empty fields get filled)`)) {
+        use = Object.fromEntries(Object.entries(found).filter(([k]) => !differs.includes(k)));
+      }
+    }
+    if (use.orderNumber && use.orderNumber !== value.orderNumber) {
+      try {
+        const { projects } = await api.findOrder(use.orderNumber);
+        const other = projects.find((p) => p._id !== orderId);
+        if (other) {
+          alert(`Note: order #${use.orderNumber} already exists (${other.customer || other.name}). Check you are not making the same order twice.`);
+        }
+      } catch {}
+    }
+    setFilled(Object.keys(use));
+    onChange(use);
+    return Object.keys(use).length;
+  };
+
+  // A replaced / removed label or manifest file is deleted from Cloudinary a few seconds later
+  // (after autosave), unless some order still uses it.
+  const dropFileLater = (doc) => {
+    if (!doc?.publicId) return;
+    setTimeout(() => api.deleteFile(doc.publicId).catch(() => {}), 5000);
   };
 
   // ----- label -----
-  const applyLabelText = (text, fileName = label?.name || '') => {
+  const applyLabelText = async (text, fileName = label?.name || '') => {
     setRawText(text);
     return fill(labelToFields(parseLabel(text, fileName)));
   };
@@ -129,8 +162,9 @@ export default function OrderDetails({ value, onChange, compact = false }) {
           return { text: '', method: 'failed' };
         }),
       ]);
+      dropFileLater(label);
       onChange({ label: uploaded });
-      const n = read.text ? applyLabelText(read.text, file.name) : 0;
+      const n = read.text ? await applyLabelText(read.text, file.name) : 0;
       const pagesNote = read.pages > 1 ? ` This PDF has ${read.pages} pages — only page 1 was read.` : '';
       setStatus(
         n
@@ -150,7 +184,7 @@ export default function OrderDetails({ value, onChange, compact = false }) {
     try {
       const { readLabelUrl } = await import('@/lib/label-reader');
       const r = await readLabelUrl(label.preview, setStatus);
-      const n = applyLabelText(r.text);
+      const n = await applyLabelText(r.text);
       setStatus(n ? `✓ Filled ${n} field(s). Please check them.` : 'Could not read details from this label.');
     } catch (e) {
       setStatus(`⚠ ${e.message}`);
@@ -160,14 +194,8 @@ export default function OrderDetails({ value, onChange, compact = false }) {
   };
 
   // ----- manifest -----
-  const applyManifestRow = (row, meta) => {
-    if (value.orderNumber && row.orderNumber && value.orderNumber !== row.orderNumber) {
-      if (!confirm(`This order is #${value.orderNumber}, but the manifest row is #${row.orderNumber}.\nReplace the order number with #${row.orderNumber}?`)) {
-        // keep the order number, still take the rest
-        row = { ...row, orderNumber: '' };
-      }
-    }
-    const n = fill({ orderNumber: row.orderNumber, awb: row.awb, product: row.product, sku: row.sku, courier: meta.courier, platform: meta.platform });
+  const applyManifestRow = async (row, meta) => {
+    const n = await fill({ orderNumber: row.orderNumber, awb: row.awb, product: row.product, sku: row.sku, courier: meta.courier, platform: meta.platform });
     setManifestRows(null);
     setStatus(`✓ Filled ${n} field(s) from manifest ${meta.manifestId || ''}. Please check them.`);
   };
@@ -189,16 +217,17 @@ export default function OrderDetails({ value, onChange, compact = false }) {
       ]);
       setRawText(read.text || '');
       const meta = parseManifest(read.text || '');
+      dropFileLater(manifest);
       onChange({ manifest: { ...uploaded, manifestId: meta.manifestId, date: meta.date } });
       const rows = meta.rows;
       if (!rows.length) {
-        const n = fill({ courier: meta.courier, platform: meta.platform });
+        const n = await fill({ courier: meta.courier, platform: meta.platform });
         setStatus(n ? `Manifest saved. Courier/platform filled, but no order rows were found — type the order number and AWB.` : 'Manifest saved, but nothing could be read from it.');
       } else if (rows.length === 1) {
-        applyManifestRow(rows[0], meta);
+        await applyManifestRow(rows[0], meta);
       } else {
         const match = value.orderNumber && rows.find((r) => r.orderNumber === value.orderNumber);
-        if (match) applyManifestRow(match, meta);
+        if (match) await applyManifestRow(match, meta);
         else {
           setManifestRows({ rows, meta });
           setStatus(`This manifest has ${rows.length} orders — pick the one for this order below.`);
@@ -232,7 +261,11 @@ export default function OrderDetails({ value, onChange, compact = false }) {
             onFile={handleLabel}
             onPick={() => labelInput.current?.click()}
             onReread={rereadLabel}
-            onRemove={() => confirm('Remove the label from this order?') && onChange({ label: null })}
+            onRemove={() => {
+              if (!confirm('Remove the label from this order?')) return;
+              dropFileLater(label);
+              onChange({ label: null });
+            }}
           />
         </div>
         <div>
@@ -245,7 +278,11 @@ export default function OrderDetails({ value, onChange, compact = false }) {
             inputRef={manifestInput}
             onFile={handleManifest}
             onPick={() => manifestInput.current?.click()}
-            onRemove={() => confirm('Remove the manifest from this order?') && onChange({ manifest: null })}
+            onRemove={() => {
+              if (!confirm('Remove the manifest from this order?')) return;
+              dropFileLater(manifest);
+              onChange({ manifest: null });
+            }}
           />
         </div>
       </div>

@@ -27,14 +27,16 @@ export default function PhotosPage() {
     <>
       <TopNav />
       <div className="page">
-        <div className="row between list-head">
-          <h2>Photo library</h2>
-          <span className="muted">{lib.photos.length} photos · stored on Cloudinary</span>
+        <div className="page-head">
+          <div>
+            <h2>Photo library</h2>
+            <p className="hint photos-intro">
+              Photos uploaded inside an order belong to that order and only show up there. Upload <b>stickers</b> (transparent PNGs,
+              tag “sticker”) here so they can be used on every order. Photos marked <b>!</b> are low resolution.
+            </p>
+          </div>
+          <span className="count-pill">{lib.photos.length} photos · stored on Cloudinary</span>
         </div>
-        <p className="hint">
-          Photos uploaded inside an order belong to that order and only show up there. Upload <b>stickers</b> (transparent PNGs, tag
-          “sticker”) here so they can be used on every order. Photos marked <b>!</b> are low resolution.
-        </p>
         <PhotoLibrary lib={lib} orders={orders} />
       </div>
     </>

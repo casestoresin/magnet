@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/mongodb';
 import Project from '@/models/Project';
 import Photo from '@/models/Photo';
@@ -11,9 +12,18 @@ export const dynamic = 'force-dynamic';
 export async function GET(req) {
   try {
     await connectDB();
-    const order = new URL(req.url).searchParams.get('order');
+    const sp = new URL(req.url).searchParams;
+    const order = sp.get('order');
     if (order) {
-      const found = await Project.find({ orderNumber: order.trim() }).select('_id name orderNumber customer updatedAt').lean();
+      const num = order.trim();
+      const fields = '_id name orderNumber customer updatedAt';
+      let found = await Project.find({ orderNumber: num }).select(fields).sort({ updatedAt: -1 }).lean();
+      // ?partial=1: also find orders whose number ENDS with / contains what was typed (e.g. the last 5 digits)
+      if (!found.length && sp.get('partial') === '1' && num.length >= 4) {
+        const safe = num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        found = await Project.find({ orderNumber: { $regex: safe, $options: 'i' } }).select(fields).sort({ updatedAt: -1 }).limit(20).lean();
+        return NextResponse.json({ projects: found, partial: true });
+      }
       return NextResponse.json({ projects: found });
     }
     const projects = await Project.find({}).sort({ updatedAt: -1 }).lean();
@@ -58,10 +68,21 @@ export async function POST(req) {
     const body = await req.json().catch(() => ({}));
     let data;
     if (body.duplicateOf) {
+      if (!mongoose.Types.ObjectId.isValid(body.duplicateOf)) return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       const src = await Project.findById(body.duplicateOf).lean();
-      if (!src) return NextResponse.json({ error: 'Source project not found' }, { status: 404 });
+      if (!src) return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       const { _id, createdAt, updatedAt, __v, ...rest } = src;
-      data = { ...rest, name: `${src.name} (copy)`, status: 'draft' };
+      // A copy is a NEW order: keep the customer + design, but not this shipment's number, AWB, label or manifest
+      // (sharing those made two identical "#order" cards, and deleting the copy could delete the original's files)
+      data = {
+        ...rest,
+        name: `${src.customer || src.name} (copy)`,
+        orderNumber: '',
+        awb: '',
+        label: null,
+        manifest: null,
+        status: 'draft',
+      };
     } else {
       const base = defaultProject();
       data = {

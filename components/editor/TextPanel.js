@@ -88,6 +88,8 @@ function PresetTile({ preset, text, onClick }) {
 
 export default function TextPanel({ slot, index, frame, unit, actions, activeLayer, setActiveLayer, photos }) {
   const [picker, setPicker] = useState(false);
+  const [allStyles, setAllStyles] = useState(false);
+  const [focusId, setFocusId] = useState(null);
   const [stickersOnly, setStickersOnly] = useState(true);
   const layers = slot.layers || [];
   const active = activeLayer && activeLayer.index === index ? layers.find((l) => l.id === activeLayer.id) : null;
@@ -112,13 +114,34 @@ export default function TextPanel({ slot, index, frame, unit, actions, activeLay
     <>
       <Section title="Text & stickers">
         <div className="btn-row">
-          <button className="btn primary" onClick={() => actions.addLayer(index, newTextLayer({ text: 'Goa' }))}>
+          <button
+            className="btn primary"
+            onClick={() => {
+              const l = newTextLayer({ text: 'Goa' });
+              setFocusId(l.id); // focus the text box only for a freshly added text
+              actions.addLayer(index, l);
+            }}
+          >
             + Add text
           </button>
           <button className={`btn ghost ${picker ? 'on' : ''}`} onClick={() => setPicker(!picker)}>
             + Sticker
           </button>
         </div>
+        {active && active.type === 'text' && (
+          <div className="quick-text">
+            <input
+              key={active.id}
+              className="input"
+              autoFocus={focusId === active.id}
+              onFocus={(e) => focusId === active.id && e.target.select()}
+              placeholder="Type the text…"
+              value={active.text}
+              onChange={(e) => setL({ text: e.target.value })}
+            />
+            <Slider label="Size" min={6} max={160} value={active.size} onChange={(v) => setL({ size: v })} format={(v) => `${v} pt`} />
+          </div>
+        )}
         <div className="emoji-row">
           {EMOJI_STICKERS.map((em) => (
             <button key={em} onClick={() => actions.addLayer(index, emojiLayer(em))} title="Add emoji sticker">
@@ -177,17 +200,18 @@ export default function TextPanel({ slot, index, frame, unit, actions, activeLay
 
       <Section title={active?.type === 'text' ? 'Text styles — click to apply' : 'Text styles — click to add'}>
         <div className="preset-grid">
-          {TEXT_PRESETS.map((p) => (
+          {(allStyles ? TEXT_PRESETS : TEXT_PRESETS.slice(0, 6)).map((p) => (
             <PresetTile key={p.id} preset={p} text={active?.type === 'text' && active.text.length <= 12 ? active.text : ''} onClick={() => applyPreset(p)} />
           ))}
         </div>
+        <button type="button" className="btn ghost block" onClick={() => setAllStyles(!allStyles)}>
+          {allStyles ? 'Fewer styles ▴' : `More styles (${TEXT_PRESETS.length - 6}) ▾`}
+        </button>
       </Section>
 
       {active && active.type === 'text' && (
-        <Section title="Edit text">
-          <textarea className="input" rows={2} value={active.text} onChange={(e) => setL({ text: e.target.value.replace(/\n/g, ' ') })} />
+        <Section title="Text look (font, colour, effects)">
           <Select label="Font" value={active.font} onChange={(v) => setL({ font: v })} options={TEXT_FONTS} />
-          <Slider label="Size" min={6} max={160} value={active.size} onChange={(v) => setL({ size: v })} format={(v) => `${v} pt`} />
           <div className="btn-row">
             <button className={`btn ghost ${active.weight >= 700 ? 'on' : ''}`} onClick={() => setL({ weight: active.weight >= 700 ? 400 : 700 })}>
               <b>B</b> Bold

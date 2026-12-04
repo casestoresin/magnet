@@ -11,7 +11,13 @@ import { thumbUrl } from '@/lib/image-url';
 import { formatSize, UNITS } from '@/lib/units';
 import { UnitInput } from '@/components/ui/Inputs';
 
-const STATUS_LABEL = { draft: 'Draft', ready: 'Ready', printed: 'Printed', delivered: 'Delivered' };
+const STATUS_LABEL = { draft: 'Draft', ready: 'Ready', printed: 'Printed', delivered: 'Shipped' };
+// one-tap next step on each order card
+const NEXT_STATUS = {
+  draft: { to: 'printed', label: 'Mark printed ✓' },
+  ready: { to: 'printed', label: 'Mark printed ✓' },
+  printed: { to: 'delivered', label: 'Mark shipped ✓' },
+};
 const EMPTY_ORDER = Object.fromEntries(ORDER_FIELDS.map((k) => [k, ''])) ;
 
 export default function Dashboard() {
@@ -25,6 +31,8 @@ export default function Dashboard() {
   const [order, setOrder] = useState({ ...EMPTY_ORDER, label: null });
   const [form, setForm] = useState({ unit: 'mm', pagePreset: 'a4', pageW: 210, pageH: 297, framePreset: '2.5x3.5', frameW: 63.5, frameH: 88.9 });
   const [quickOrder, setQuickOrder] = useState('');
+  const [matches, setMatches] = useState(null); // several orders matched the typed number
+  const [showNew, setShowNew] = useState(false); // new-order form is folded away once there are orders
 
   const load = () =>
     api
@@ -75,11 +83,24 @@ export default function Dashboard() {
     e.preventDefault();
     const num = quickOrder.trim();
     if (!num) return;
-    const { projects: found } = await api.findOrder(num);
-    if (found.length) return router.push(`/editor/${found[0]._id}`);
+    setMatches(null);
+    const { projects: found, partial } = await api.findOrder(num, true);
+    if (found.length === 1) return router.push(`/editor/${found[0]._id}`);
+    if (found.length > 1) return setMatches({ list: found, partial }); // let him pick
     if (confirm(`No order #${num} yet. Start a new order with this number?`)) {
       setOrder((o) => ({ ...o, orderNumber: num }));
-      document.getElementById('new-order')?.scrollIntoView({ behavior: 'smooth' });
+      setShowNew(true);
+      setTimeout(() => document.getElementById('new-order')?.scrollIntoView({ behavior: 'smooth' }), 50);
+    }
+  };
+
+  const setStatusQuick = async (p, to) => {
+    setProjects((list) => list.map((x) => (x._id === p._id ? { ...x, status: to } : x)));
+    try {
+      await api.saveProject(p._id, { status: to });
+    } catch (e) {
+      setError(e.message);
+      load();
     }
   };
 
@@ -89,17 +110,25 @@ export default function Dashboard() {
   };
   const remove = async (p) => {
     if (!confirm(`Delete order "${p.name}"?`)) return;
-    const withPhotos = p.photoCount > 0 && confirm(`Also permanently delete its ${p.photoCount} uploaded photo(s) and label from Cloudinary?\n\nOK = delete photos too · Cancel = keep photos in the library`);
+    const files = [p.photoCount > 0 && `${p.photoCount} photo(s)`, p.hasLabel && 'the label', p.hasManifest && 'the manifest'].filter(Boolean);
+    const withPhotos =
+      files.length > 0 &&
+      confirm(
+        `Also permanently delete ${files.join(', ')} from Cloudinary?\n(Photos still used by another order are kept.)\n\nOK = delete them too · Cancel = keep them`
+      );
     await api.deleteProject(p._id, withPhotos);
     setProjects((list) => list.filter((x) => x._id !== p._id));
   };
 
   const ql = q.toLowerCase();
-  const visible = projects.filter(
-    (p) =>
-      (!status || p.status === status) &&
-      (!q || [p.name, p.customer, p.orderNumber, p.phone, p.awb, p.city, p.pincode].join(' ').toLowerCase().includes(ql))
-  );
+  const visible = projects
+    .filter(
+      (p) =>
+        (!status || p.status === status) &&
+        (!q || [p.name, p.customer, p.orderNumber, p.phone, p.awb, p.city, p.pincode].join(' ').toLowerCase().includes(ql))
+    )
+    // orders still to do first, shipped ones last (each group keeps "latest first")
+    .sort((a, b) => (a.status === 'delivered') - (b.status === 'delivered'));
 
   return (
     <>
@@ -107,15 +136,50 @@ export default function Dashboard() {
       <div className="page">
         <form className="card quick-open" onSubmit={openByNumber}>
           <b>🔎 Open order by number</b>
-          <input className="input" placeholder="Type order number…" value={quickOrder} onChange={(e) => setQuickOrder(e.target.value)} />
+          <input
+            className="input"
+            placeholder="Full number or just the last 4–6 digits…"
+            value={quickOrder}
+            onChange={(e) => {
+              setQuickOrder(e.target.value);
+              setMatches(null);
+            }}
+          />
           <button className="btn primary">Open</button>
+          {matches && (
+            <div className="quick-matches">
+              <span className="muted sm">{matches.list.length} orders match — pick one:</span>
+              {matches.list.map((p) => (
+                <button type="button" key={p._id} className="btn ghost sm" onClick={() => router.push(`/editor/${p._id}`)}>
+                  #{p.orderNumber} {p.customer ? `· ${p.customer}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
         </form>
 
+        {!loading && projects.length > 0 && !showNew && (
+          <button className="btn primary new-order-btn" onClick={() => setShowNew(true)}>
+            + New order
+          </button>
+        )}
+
+        {(showNew || (!loading && projects.length === 0)) && (
         <section className="card new-project" id="new-order">
-          <h2>New order</h2>
+          <div className="row between">
+            <h2>New order</h2>
+            {projects.length > 0 && (
+              <button type="button" className="btn ghost sm" onClick={() => setShowNew(false)}>
+                Close
+              </button>
+            )}
+          </div>
+          <p className="section-sub">Fill in the customer details, choose the magnet sheet, then open the editor.</p>
           <form onSubmit={create} className="new-order">
             <div className="new-order-left">
-              <h4>1 · Customer & order</h4>
+              <h4>
+                <span className="step-num">1</span> Customer & order
+              </h4>
               <p className="hint">
                 Upload the shipping label and/or manifest to fill this in automatically — or just type the order number, or only the
                 customer&apos;s name. Nothing here is required; you can add the label or manifest later inside the order.
@@ -123,7 +187,9 @@ export default function Dashboard() {
               <OrderDetails value={order} onChange={(patch) => setOrder((o) => ({ ...o, ...patch }))} />
             </div>
             <div className="new-order-right">
-              <h4>2 · Magnet sheet</h4>
+              <h4>
+                <span className="step-num">2</span> Magnet sheet
+              </h4>
               <label className="field">
                 <span className="field-label">Unit</span>
                 <select className="input" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
@@ -179,9 +245,13 @@ export default function Dashboard() {
             </div>
           </form>
         </section>
+        )}
 
         <div className="row between list-head">
-          <h2>Orders</h2>
+          <h2>
+            Orders
+            {!loading && <span className="count-pill">{visible.length === projects.length ? projects.length : `${visible.length} of ${projects.length}`}</span>}
+          </h2>
           <div className="row">
             <input className="input" placeholder="Search order no. / name / phone / AWB" value={q} onChange={(e) => setQ(e.target.value)} />
             <select className="input" value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -195,8 +265,25 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {loading && <p className="muted">Loading…</p>}
-        {!loading && !visible.length && <p className="muted">No orders yet — create your first one above.</p>}
+        {loading && <p className="loading-line">Loading…</p>}
+        {!loading && !visible.length && (
+          <div className="empty-state">
+            <span className="empty-icon" aria-hidden="true">
+              📦
+            </span>
+            {projects.length ? (
+              <>
+                <b>No orders match your search</b>
+                Try a different order number, name or status.
+              </>
+            ) : (
+              <>
+                <b>No orders yet</b>
+                Create your first one above.
+              </>
+            )}
+          </div>
+        )}
 
         <div className="project-grid">
           {visible.map((p) => (
@@ -233,6 +320,11 @@ export default function Dashboard() {
                   <Link className="btn primary sm" href={`/editor/${p._id}`}>
                     Open
                   </Link>
+                  {NEXT_STATUS[p.status || 'draft'] && (
+                    <button className="btn ghost sm" onClick={() => setStatusQuick(p, NEXT_STATUS[p.status || 'draft'].to)} title="Change the order status">
+                      {NEXT_STATUS[p.status || 'draft'].label}
+                    </button>
+                  )}
                   <button className="btn ghost sm" onClick={() => duplicate(p)}>
                     Duplicate
                   </button>

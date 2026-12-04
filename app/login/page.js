@@ -31,8 +31,11 @@ export default function LoginPage() {
   return (
     <div className="login-wrap">
       <form className="card login-card" onSubmit={submit}>
-        <h2>🧲 Magnet Studio</h2>
-        <p className="muted">Admin login</p>
+        <div className="login-logo" aria-hidden="true">
+          🧲
+        </div>
+        <h2>Magnet Studio</h2>
+        <p className="muted">Admin login — sign in to manage orders and print sheets.</p>
         <label className="field">
           <span className="field-label">Username</span>
           <input className="input" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -46,6 +49,7 @@ export default function LoginPage() {
           {busy ? 'Logging in…' : 'Login'}
         </button>
       </form>
+      <p className="login-foot">Photo fridge magnets · orders · shipping labels</p>
     </div>
   );
 }

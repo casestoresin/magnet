@@ -14,7 +14,7 @@ const STATUSES = [
   { value: 'draft', label: 'Draft' },
   { value: 'ready', label: 'Ready to print' },
   { value: 'printed', label: 'Printed' },
-  { value: 'delivered', label: 'Delivered' },
+  { value: 'delivered', label: 'Shipped' },
 ];
 
 function CustomSize({ first, place, area, unit, set, lock, setLock }) {
@@ -85,7 +85,7 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
     return (
       <aside className="right-panel no-print">
         <Section title="Order & customer">
-          <OrderDetails value={project} onChange={(patch) => actions.patchRoot(patch)} compact />
+          <OrderDetails value={project} onChange={(patch) => actions.patchRoot(patch)} compact orderId={project._id} />
           <Select label="Status" value={project.status || 'draft'} onChange={(v) => actions.patchRoot({ status: v })} options={STATUSES} />
           <label className="field">
             <span className="field-label">Notes</span>
@@ -160,8 +160,10 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
 
   const set = (obj) => actions.patchSlots(selection, obj);
   const firstIndex = selection.find((i) => project.slots[i] && project.slots[i].url);
-  const area = imageArea(isFree && project.items?.[firstIndex] ? project.items[firstIndex].frame : project.frame);
-  const place = placeImage(first, area);
+  const firstFrame = isFree && project.items?.[firstIndex] ? project.items[firstIndex].frame : project.frame;
+  const area = imageArea(firstFrame);
+  const dpiSetting = project.photoDpi || 300;
+  const place = placeImage(first, area, firstFrame, dpiSetting);
   const q = qualityLabel(place?.dpi);
 
   return (
@@ -193,8 +195,15 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
       {isFree && <FrameEditor project={project} selection={selection} actions={actions} unit={unit} />}
 
       <Section title="Fit & position">
-        <div className="seg seg-4">
-          <button className={!['contain', 'stretch', 'custom'].includes(first.fit) ? 'active' : ''} onClick={() => set({ fit: 'cover', zoom: 1 })} title="Fills the frame, extra parts get cropped">
+        <div className="seg seg-5">
+          <button
+            className={first.fit === 'auto' ? 'active' : ''}
+            onClick={() => set({ fit: 'auto', zoom: 1, ox: 0, oy: 0 })}
+            title="Big photo: fills the card. Small photo: stays at its original sharp size (not enlarged)"
+          >
+            Auto
+          </button>
+          <button className={!['auto', 'contain', 'stretch', 'custom'].includes(first.fit) ? 'active' : ''} onClick={() => set({ fit: 'cover', zoom: 1 })} title="Fills the frame, extra parts get cropped">
             Fill
           </button>
           <button className={first.fit === 'contain' ? 'active' : ''} onClick={() => set({ fit: 'contain', zoom: 1 })} title="Whole photo visible, may leave empty space">
@@ -212,7 +221,11 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
           </button>
         </div>
         <p className="hint fit-hint">
-          {first.fit === 'contain'
+          {first.fit === 'auto'
+            ? place?.originalSize
+              ? `Photo is smaller than the card at ${dpiSetting} DPI, so it stays at its original size (${Math.round(place.visW)} × ${Math.round(place.visH)} mm) to print sharp. Make it bigger with Zoom or Custom.`
+              : 'Photo is big enough, so it fills the card. Drag on the photo to choose what shows.'
+            : first.fit === 'contain'
             ? 'Whole photo shows; empty area uses the background colour.'
             : first.fit === 'stretch'
             ? 'Photo is stretched to exactly fill the frame — nothing is cut.'
@@ -243,12 +256,12 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
         </button>
       </Section>
 
-      <Section title="Rotate & flip">
+      <Section title="Rotate & flip" collapsible defaultOpen={false}>
         <div className="btn-row">
-          <button className="btn ghost" onClick={() => set({ rotate: (((first.rotate || 0) - 90 + 540) % 360) - 180 })} title="Rotate left">
+          <button className="btn ghost" onClick={() => actions.rotatePhotos(selection, (r) => ((r - 90 + 540) % 360) - 180)} title="Rotate left">
             ⟲ 90°
           </button>
-          <button className="btn ghost" onClick={() => set({ rotate: (((first.rotate || 0) + 90 + 540) % 360) - 180 })} title="Rotate right">
+          <button className="btn ghost" onClick={() => actions.rotatePhotos(selection, (r) => ((r + 90 + 540) % 360) - 180)} title="Rotate right">
             ⟳ 90°
           </button>
           <button className={`btn ghost ${first.flipX ? 'on' : ''}`} onClick={() => set({ flipX: !first.flipX })}>
@@ -258,10 +271,10 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
             ⇵ Flip V
           </button>
         </div>
-        <Slider label="Angle" min={-180} max={180} step={1} value={first.rotate || 0} onChange={(v) => set({ rotate: v })} format={(v) => `${v}°`} />
+        <Slider label="Angle" min={-180} max={180} step={1} value={first.rotate || 0} onChange={(v) => actions.rotatePhotos(selection, () => v)} format={(v) => `${v}°`} />
       </Section>
 
-      <Section title="Adjust" right={<button className="link" onClick={() => set({ brightness: 100, contrast: 100, saturate: 100, grayscale: 0, sepia: 0 })}>Reset</button>}>
+      <Section title="Colour adjust" collapsible defaultOpen={false} right={<button className="link" onClick={() => set({ brightness: 100, contrast: 100, saturate: 100, grayscale: 0, sepia: 0 })}>Reset</button>}>
         <Slider label="Brightness" min={30} max={200} value={first.brightness ?? 100} onChange={(v) => set({ brightness: v })} format={(v) => `${v}%`} />
         <Slider label="Contrast" min={30} max={200} value={first.contrast ?? 100} onChange={(v) => set({ contrast: v })} format={(v) => `${v}%`} />
         <Slider label="Saturation" min={0} max={250} value={first.saturate ?? 100} onChange={(v) => set({ saturate: v })} format={(v) => `${v}%`} />
@@ -270,7 +283,7 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
         <ColorInput label="Background (empty area)" value={first.bg || '#ffffff'} onChange={(v) => set({ bg: v })} />
       </Section>
 
-      <Section title="Actions">
+      <Section title="More actions" collapsible defaultOpen={false}>
         <div className="btn-col">
           <button className="btn ghost block" onClick={() => actions.fillEmptyWith(selection[0])}>Copy into all empty magnets</button>
           <button className="btn ghost block" onClick={() => actions.fillPageWith(selection[0])}>Fill this whole sheet with it</button>

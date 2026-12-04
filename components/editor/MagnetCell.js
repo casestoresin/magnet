@@ -1,15 +1,41 @@
 'use client';
 
-import { createElement, memo } from 'react';
+import { createElement, memo, useEffect, useState } from 'react';
 import { imageArea, placeImage, shapeGeometry } from '@/lib/layout';
-import { printUrl } from '@/lib/image-url';
+import { acquireAdjusted, adjustmentFilter, printUrl, releaseAdjusted } from '@/lib/image-url';
 import { LayersView } from './Layers';
 
 const Shape = ({ g, ...rest }) => createElement(g.tag, { ...g.attrs, ...rest });
 
+// Photo source + filter for the magnet. Without adjustments: the original file, no filter.
+// With adjustments: a full-resolution adjusted copy (see lib/image-url.js) once it is ready;
+// until then the CSS filter shows the same look on screen.
+function usePhotoSource(url, filter) {
+  const src = printUrl(url);
+  const key = url && filter ? `${filter}|${src}` : null;
+  const [ready, setReady] = useState(null); // { key, url }
+  useEffect(() => {
+    if (!key) return undefined;
+    let alive = true;
+    let held = null;
+    // short delay so dragging a slider doesn't bake every intermediate value
+    const t = setTimeout(() => {
+      held = acquireAdjusted(src, filter);
+      held?.promise.then((u) => alive && setReady({ key, url: u })).catch(() => {});
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+      if (held) releaseAdjusted(held.key);
+    };
+  }, [key, src, filter]);
+  if (key && ready && ready.key === key) return { href: ready.url, filter: undefined };
+  return { href: src, filter: filter || undefined };
+}
+
 // fontTick is only here so cells re-measure text once web fonts finish loading
 // eslint-disable-next-line no-unused-vars
-function MagnetCell({ slot, frame, marks, uid, x, y, selected, problem, index, activeLayerId, fontTick, onPointerDown, onLayerPointerDown, onDropPhoto, onDoubleClick }) {
+function MagnetCell({ slot, frame, marks, uid, x, y, selected, problem, index, activeLayerId, fontTick, dpi = 300, onPointerDown, onLayerPointerDown, onDropPhoto, onDoubleClick }) {
   const b = frame.bleed;
   const cw = frame.width + 2 * b;
   const ch = frame.height + 2 * b;
@@ -23,17 +49,18 @@ function MagnetCell({ slot, frame, marks, uid, x, y, selected, problem, index, a
   const safe = shapeGeometry(frame.shape, b + s, b + s, frame.width - 2 * s, frame.height - 2 * s, Math.max(0, radius - s));
 
   const hasPhoto = !!(slot && slot.url);
-  const place = hasPhoto ? placeImage(slot, area) : null;
+  const place = hasPhoto ? placeImage(slot, area, frame, dpi) : null;
   const lowDpi = place && place.dpi < 150;
 
-  const filter = hasPhoto
-    ? `brightness(${slot.brightness ?? 100}%) contrast(${slot.contrast ?? 100}%) saturate(${slot.saturate ?? 100}%) grayscale(${slot.grayscale ?? 0}%) sepia(${slot.sepia ?? 0}%)`
-    : undefined;
+  // No filter at all when the adjustments are at their defaults: any CSS filter (even 100%)
+  // makes Chrome rasterise the photo at ~300 DPI when printing instead of embedding the original.
+  const photo = usePhotoSource(hasPhoto ? slot.url : null, hasPhoto ? adjustmentFilter(slot) : '');
 
   return (
     <div
       className={`cell ${selected ? 'is-selected' : ''} ${hasPhoto ? 'has-photo' : 'is-empty'} ${problem ? 'is-problem' : ''}`}
-      style={{ left: `${x}mm`, top: `${y}mm`, width: `${cw}mm`, height: `${ch}mm` }}
+      // position with a transform: left/top get rounded to whole pixels when printing (up to 0.13 mm off the cut marks)
+      style={{ left: 0, top: 0, transform: `translate(${x}mm, ${y}mm)`, width: `${cw}mm`, height: `${ch}mm` }}
       onPointerDown={(e) => onPointerDown?.(e, index)}
       onDoubleClick={() => onDoubleClick?.(index)}
       onDragOver={(e) => {
@@ -66,14 +93,14 @@ function MagnetCell({ slot, frame, marks, uid, x, y, selected, problem, index, a
             {area.inset && <Shape g={inner} fill={slot.bg || '#fff'} />}
             <g clipPath={`url(#i-${uid})`}>
               <image
-                href={printUrl(slot.url)}
+                href={photo.href}
                 x={place.x}
                 y={place.y}
                 width={place.width}
                 height={place.height}
                 transform={place.transform}
                 preserveAspectRatio="none"
-                style={{ filter }}
+                style={photo.filter ? { filter: photo.filter } : undefined}
               />
             </g>
             <LayersView

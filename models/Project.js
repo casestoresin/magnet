@@ -29,6 +29,7 @@ const ProjectSchema = new mongoose.Schema(
     grid: { type: Mixed, default: {} },
     marks: { type: Mixed, default: {} },
     layoutMode: { type: String, default: 'grid' },
+    photoDpi: { type: Number, default: 300 },
     items: { type: [Mixed], default: [] },
     pageCount: { type: Number, default: 1 },
     slots: { type: [Mixed], default: [] },

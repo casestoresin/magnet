@@ -142,6 +142,22 @@ export default function LabelSheetPage() {
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
+  // Remember the page settings for next time (this browser only)
+  const settingsLoaded = useRef(false);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('labelSheetSettings') || 'null');
+      if (saved && typeof saved === 'object') setS((o) => ({ ...o, ...saved }));
+    } catch {}
+    settingsLoaded.current = true;
+  }, []);
+  useEffect(() => {
+    if (!settingsLoaded.current) return;
+    try {
+      localStorage.setItem('labelSheetSettings', JSON.stringify(s));
+    } catch {}
+  }, [s]);
+
   const cfg = useMemo(() => {
     const pp = PER_PAGE.find((p) => p.id === s.perPage);
     return {
@@ -207,7 +223,11 @@ export default function LabelSheetPage() {
         errors.push(`${file.name}: ${e.message}`);
       }
     }
-    setItems((list) => arrange([...list, ...added]));
+    // keep labels already on the sheet where he put them; new ones go into the next free grid spots
+    setItems((list) => {
+      if (!list.length) return arrange(added);
+      return [...list, ...autoArrange(added.map((it) => ({ ...it, crop: cropFor(it, s) })), cfg, list.length)];
+    });
     setStatus(errors.length ? `⚠ ${errors.join(' · ')}` : `Added ${added.length} label(s)`);
     setBusy(false);
   };
@@ -520,11 +540,11 @@ export default function LabelSheetPage() {
 
         <main className="ls-canvas" ref={wrapRef} onPointerDown={(e) => e.target === e.currentTarget && setSelected(null)}>
           <div className="ls-toolbar">
-            <span className="muted sm">
+            <span className="muted sm ls-stats">
               {items.length} label(s) · {sheetCount} page(s) · zoom {Math.round(zoom * 100)}%
             </span>
             <div className="spacer" />
-            <button className="btn ghost sm" onClick={() => setExtraSheets((n) => n + 1)}>
+            <button className="btn ghost" onClick={() => setExtraSheets((n) => n + 1)}>
               + Empty page
             </button>
             <button className="btn ghost" disabled={!items.length || busy} onClick={download}>
@@ -539,7 +559,14 @@ export default function LabelSheetPage() {
             the original.
           </p>
 
-          {!items.length && <div className="ls-empty">Add label or manifest PDFs on the left to start.</div>}
+          {!items.length && (
+            <div className="ls-empty">
+              <span className="empty-icon" aria-hidden="true">
+                🏷
+              </span>
+              Add label or manifest PDFs on the left to start.
+            </div>
+          )}
 
           {items.length > 0 &&
             Array.from({ length: sheetCount }, (_, si) => (

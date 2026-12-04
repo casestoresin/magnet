@@ -61,7 +61,9 @@ export default function PhotoLibrary({
     if (!files || !files.length) return;
     setProgress(0);
     setUploadErrors([]);
-    const { photos: added, errors } = await uploadPhotos(files, { tag, project, onProgress: setProgress });
+    // on the library page, uploading while one order is picked in the filter links the photos to that order
+    const target = project || (/^[a-f0-9]{24}$/i.test(lib.params?.project || '') ? lib.params.project : null);
+    const { photos: added, errors } = await uploadPhotos(files, { tag, project: target, onProgress: setProgress });
     setPhotos((p) => [...added, ...p]);
     setUploadErrors(errors);
     setProgress(null);
@@ -69,9 +71,10 @@ export default function PhotoLibrary({
   };
 
   const remove = async (photo) => {
-    if (!confirm(`Delete "${photo.name}" permanently from Cloudinary?`)) return;
+    if (!confirm(`Delete "${photo.name}" forever from Cloudinary?\nAny magnet that uses this photo will lose it.`)) return;
     await api.deletePhoto(photo._id);
     setPhotos((p) => p.filter((x) => x._id !== photo._id));
+    refresh(); // also drops tags nobody uses any more
   };
 
   const visible = photos.filter(
@@ -96,7 +99,18 @@ export default function PhotoLibrary({
         }}
         onClick={() => inputRef.current?.click()}
       >
-        <input ref={inputRef} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(e) => doUpload(e.target.files)} />
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*,.heic,.heif"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files || []);
+            e.target.value = ''; // so the same file can be picked again
+            doUpload(files);
+          }}
+        />
         {progress !== null ? (
           <div className="progress">
             <div className="progress-bar" style={{ width: `${progress}%` }} />
@@ -153,8 +167,15 @@ export default function PhotoLibrary({
         </select>
       </div>
 
-      {loading && <p className="muted">Loading photos…</p>}
-      {!loading && visible.length === 0 && <p className="muted">No photos yet. Upload some to get started.</p>}
+      {loading && <p className="muted loading-line">Loading photos…</p>}
+      {!loading && visible.length === 0 && (
+        <div className={compact ? 'empty-state compact' : 'empty-state'}>
+          <span className="empty-icon" aria-hidden="true">
+            🖼
+          </span>
+          No photos yet. Upload some to get started.
+        </div>
+      )}
 
       <div className="photo-grid">
         {visible.map((p) => {
@@ -187,6 +208,8 @@ export default function PhotoLibrary({
               )}
               {usage[p._id] > 0 && <span className="tile-badge">×{usage[p._id]}</span>}
               {lowRes && <span className="tile-warn" title="Low resolution — may print blurry">!</span>}
+              {/* inside an order, only that order's own photos can be deleted */}
+              {(!project || String(p.project || '') === String(project)) && (
               <button
                 className="tile-del"
                 onClick={(e) => {
@@ -197,6 +220,7 @@ export default function PhotoLibrary({
               >
                 ✕
               </button>
+              )}
               {!compact && (
                 <div className="tile-meta">
                   <span>{p.name}</span>

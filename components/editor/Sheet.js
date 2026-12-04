@@ -91,6 +91,7 @@ export default function Sheet({
   const layerProps = (i) => ({
     activeLayerId: activeLayer && activeLayer.index === i ? activeLayer.id : null,
     fontTick,
+    dpi: project.photoDpi || 300,
     onLayerPointerDown,
   });
   const { page, frame, marks } = project;

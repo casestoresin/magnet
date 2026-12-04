@@ -129,14 +129,40 @@ export function Toggle({ label, checked, onChange, hint }) {
   );
 }
 
-export function Section({ title, children, right }) {
+// collapsible: the title becomes a button that folds the section (open state remembered per title)
+export function Section({ title, children, right, collapsible = false, defaultOpen = true }) {
+  const key = `sec:${title}`;
+  const [open, setOpen] = useState(() => {
+    if (!collapsible) return true;
+    try {
+      const v = localStorage.getItem(key);
+      return v == null ? defaultOpen : v === '1';
+    } catch {
+      return defaultOpen;
+    }
+  });
+  const toggle = () => {
+    setOpen((o) => {
+      try {
+        localStorage.setItem(key, o ? '0' : '1');
+      } catch {}
+      return !o;
+    });
+  };
   return (
-    <section className="panel-section">
+    <section className={`panel-section ${collapsible ? 'collapsible' : ''} ${open ? '' : 'closed'}`}>
       <div className="panel-section-head">
-        <h4>{title}</h4>
-        {right}
+        {collapsible ? (
+          <button type="button" className="section-toggle" onClick={toggle} aria-expanded={open}>
+            <span className="chev">{open ? '▾' : '▸'}</span>
+            <h4>{title}</h4>
+          </button>
+        ) : (
+          <h4>{title}</h4>
+        )}
+        {open && right}
       </div>
-      {children}
+      {open && children}
     </section>
   );
 }

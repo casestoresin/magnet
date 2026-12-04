@@ -7,7 +7,7 @@ import LeftPanel from './LeftPanel';
 import PropertiesPanel from './PropertiesPanel';
 import { usePhotos } from '@/components/PhotoLibrary';
 import { api, logout } from '@/lib/api';
-import { computeLayout, pagesNeeded } from '@/lib/layout';
+import { computeLayout, imageArea, pagesNeeded, placeImage } from '@/lib/layout';
 import { autoArrange, fillPageItems, frameTemplate, itemsFromGrid, placeNewItem, problemItems, rotatedFrame, snapPosition } from '@/lib/free';
 import { DEFAULT_SLOT, defaultProject } from '@/lib/presets';
 import { UNITS, UNIT_LABELS, MM_PER_PX, PX_PER_MM } from '@/lib/units';
@@ -330,13 +330,15 @@ export default function Editor({ id }) {
       if (sel.length) {
         setSlots((slots) => sel.forEach((i) => (slots[i] = slotFromPhoto(photo, slots[i]))));
       } else {
+        // nothing selected → put the photo in the next empty magnet. Don't select it, so the
+        // next click fills the NEXT magnet instead of replacing this one.
         let placed = [];
         update((p) => {
           const r = fillPhotos(p, [photo], 0, false);
           placed = r.placed;
           return r.next;
         });
-        setSelection(placed);
+        if (placed.length) setToast(`Placed in magnet ${placed[0] + 1} — click more photos to fill the next ones`);
       }
     },
     [selection, setSlots, update]
@@ -557,6 +559,21 @@ export default function Editor({ id }) {
         setToast(`Copied to ${n} other magnet(s)`);
       },
       arrange: (allowRotate) => free.arrange(allowRotate),
+      // Rotate photos; a custom-sized photo keeps its shape (its on-sheet width/height swap on 90° turns)
+      rotatePhotos: (indices, angleFor) =>
+        setSlots(
+          (slots) => {
+            indices.forEach((i) => {
+              const s = slots[i];
+              if (!s || !s.url) return;
+              const next = angleFor(s.rotate || 0);
+              const odd = (a) => Math.abs(Math.round(a / 90)) % 2;
+              const swap = s.fit === 'custom' && s.imgW > 0 && s.imgH > 0 && odd(next) !== odd(s.rotate || 0);
+              slots[i] = { ...s, rotate: next, ...(swap ? { imgW: s.imgH, imgH: s.imgW } : {}) };
+            });
+          },
+          { mergeKey: `rotate:${indices.join(',')}` }
+        ),
       applyStyleToAll: (index) =>
         setSlots((slots) => {
           const style = pick(slots[index], [...STYLE_KEYS, 'zoom']);
@@ -755,8 +772,17 @@ export default function Editor({ id }) {
       try {
         await document.fonts?.ready;
       } catch {}
+      // wait until photos with brightness/contrast/etc. have their full-resolution copy ready,
+      // otherwise Chrome would print them rasterised at ~300 DPI of the magnet
+      try {
+        await window.__magnetPrintReady?.();
+      } catch {}
       window.print();
       setCalibration(false);
+      const st = projectRef.current?.status;
+      if (!calib && st !== 'printed' && st !== 'delivered' && confirm('Done printing? Mark this order as "Printed"?')) {
+        patchRoot({ status: 'printed' });
+      }
     }, 300);
   };
 
@@ -878,9 +904,66 @@ export default function Editor({ id }) {
     );
   if (!project || !layout) return <div className="center-msg">Loading editor…</div>;
 
+  // Smallest distance (mm) from any magnet's printed area (incl. bleed) to a paper edge
+  const edgeClearance = (() => {
+    const pg = project.page;
+    if (isFree) {
+      const its = project.items || [];
+      if (!its.length) return null;
+      return Math.min(
+        ...its.map((it) => {
+          const w = it.frame.width + 2 * it.frame.bleed;
+          const h = it.frame.height + 2 * it.frame.bleed;
+          return Math.min(it.x, it.y, pg.width - it.x - w, pg.height - it.y - h);
+        })
+      );
+    }
+    if (!layout.perPage) return null;
+    return Math.min(layout.startX, layout.startY, pg.width - layout.startX - layout.gridW, pg.height - layout.startY - layout.gridH);
+  })();
+  const markSpace = (project.marks.markOffset ?? 1) + (project.marks.markLength || 4);
+  const marksCutOff = project.marks.cutMarks && edgeClearance != null && edgeClearance < markSpace - 0.01;
+  const nearEdge = edgeClearance != null && edgeClearance < 3;
+
   const pageHasPhotos = (pi) => indicesOnPage(pi).some((i) => project.slots[i] && project.slots[i].url);
   const printable = (pi) => pi + 1 >= printOpts.from && pi + 1 <= printOpts.to && (!printOpts.skipEmpty || pageHasPhotos(pi));
   const printCount = Array.from({ length: totalPages }, (_, i) => i).filter(printable).length;
+
+  // Quality check of everything that will be printed (only worked out while the print window is open)
+  const printCheck = printOpen
+    ? (() => {
+        const res = { blurry: [], soft: [], gaps: [], empty: [], filled: 0, pages: printCount };
+        const dpiSetting = project.photoDpi || 300;
+        Array.from({ length: totalPages }, (_, i) => i)
+          .filter(printable)
+          .forEach((pi) => {
+            indicesOnPage(pi).forEach((i) => {
+              const s = project.slots[i];
+              if (!s || !s.url) return res.empty.push(i);
+              res.filled++;
+              const frame = isFree && project.items[i] ? project.items[i].frame : project.frame;
+              const area = imageArea(frame);
+              const pl = placeImage(s, area, frame, dpiSetting);
+              if (!pl) return;
+              if (pl.dpi < 150) res.blurry.push(i);
+              else if (pl.dpi < 200) res.soft.push(i);
+              // does the photo cover the whole card (cut size, or the window inside a border)?
+              if ((s.rotate || 0) % 90 === 0) {
+                const cx = area.x + area.w / 2 + (s.ox || 0);
+                const cy = area.y + area.h / 2 + (s.oy || 0);
+                const tx = area.inset ? area.x : frame.bleed;
+                const ty = area.inset ? area.y : frame.bleed;
+                const tw = area.inset ? area.w : frame.width;
+                const th = area.inset ? area.h : frame.height;
+                const e = 0.1;
+                const covers = cx - pl.visW / 2 <= tx + e && cx + pl.visW / 2 >= tx + tw - e && cy - pl.visH / 2 <= ty + e && cy + pl.visH / 2 >= ty + th - e;
+                if (!covers) res.gaps.push(i);
+              }
+            });
+          });
+        return res;
+      })()
+    : null;
 
   return (
     <div className={`editor ${calibration ? 'print-calibration' : ''}`}>
@@ -975,6 +1058,13 @@ export default function Editor({ id }) {
             <div className="alert error no-print">The magnet size (with bleed) is bigger than the printable area. Make the magnet smaller or the margins smaller.</div>
           )}
           {!isFree && layout.overflow && <div className="alert warn no-print">The grid is bigger than the printable area — some magnets fall outside the margins.</div>}
+          {marksCutOff && (
+            <div className="alert warn no-print">
+              Cut marks need {Math.round(markSpace * 10) / 10} mm of free paper outside the magnets, but only{' '}
+              {Math.max(0, Math.round(edgeClearance * 10) / 10)} mm is free at the closest edge — some cut marks will be missing in the
+              print. Turn cut marks off (Cut lines tab) or give that side a margin.
+            </div>
+          )}
           {isFree && problems?.size > 0 && (
             <div className="alert warn no-print">
               {problems.size} frame(s) overlap or go outside the margins (shown in red).{' '}
@@ -1072,6 +1162,23 @@ export default function Editor({ id }) {
               <span className="toggle-track" />
               <span>Print crop marks (small black cutting lines)</span>
             </label>
+            <PrintCheck
+              check={printCheck}
+              onShow={(indices) => {
+                setPrintOpen(false);
+                setSelection(indices);
+                if (indices.length) {
+                  const pi = isFree ? project.items[indices[0]]?.page ?? 0 : Math.floor(indices[0] / Math.max(1, perPage));
+                  document.querySelectorAll('.sheet-block')[pi]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+              }}
+            />
+            {nearEdge && (
+              <div className="alert warn sm">
+                Magnets come within {Math.max(0, Math.round(edgeClearance * 10) / 10)} mm of the paper edge. Many printers can&apos;t print the
+                outer 3–4 mm — run the <b>calibration test</b> once to see how close yours can print.
+              </div>
+            )}
             <div className="print-tips">
               <b>For exact sizes, in the print dialog choose:</b>
               <ul>
@@ -1085,6 +1192,17 @@ export default function Editor({ id }) {
                   Margins: <b>None</b> · enable <b>Background graphics</b>
                 </li>
                 <li>Use "Save as PDF" to send to a print shop.</li>
+              </ul>
+              <b>For the best photo quality, in your printer&apos;s settings (Printer properties / More settings):</b>
+              <ul>
+                <li>
+                  Print quality: <b>Best / High</b> (not Standard or Draft)
+                </li>
+                <li>
+                  Paper type: the paper you load — e.g. <b>Photo paper glossy / Magnetic photo paper</b>. A wrong paper type gives dull, blotchy
+                  colours.
+                </li>
+                <li>Photos go into the print at their full original resolution — no compression.</li>
               </ul>
             </div>
             <div className="modal-actions">
@@ -1108,24 +1226,85 @@ export default function Editor({ id }) {
   );
 }
 
-function CalibrationPage({ page }) {
+// Quality check shown in the print window
+function PrintCheck({ check, onShow }) {
+  if (!check) return null;
+  const rows = [
+    { key: 'blurry', icon: '⛔', text: (n) => `${n} photo(s) will print blurry (photo too small for the magnet)`, level: 'bad' },
+    { key: 'soft', icon: '⚠', text: (n) => `${n} photo(s) may look a little soft`, level: 'warn' },
+    { key: 'gaps', icon: '⚠', text: (n) => `${n} magnet(s) have white space around the photo`, level: 'warn' },
+    { key: 'empty', icon: '◻', text: (n) => `${n} magnet(s) on the printed sheets are empty`, level: 'info' },
+  ].filter((r) => check[r.key].length);
   return (
-    <div className="calibration-page" style={{ width: `${page.width}mm`, height: `${page.height}mm` }}>
-      <div style={{ position: 'absolute', left: '15mm', top: '15mm', fontFamily: 'Arial', fontSize: '12pt' }}>
-        <b>Printer calibration test</b>
-        <div style={{ fontSize: '9pt', marginTop: '2mm' }}>Measure with a ruler. If the boxes are not exact, set print scale to 100% / Actual size.</div>
-      </div>
-      <div className="calib-box" style={{ left: '15mm', top: '35mm', width: '100mm', height: '100mm' }}>
-        <span>100 × 100 mm</span>
-      </div>
-      <div className="calib-box" style={{ left: '15mm', top: '145mm', width: '101.6mm', height: '101.6mm' }}>
-        <span>4 × 4 in</span>
-      </div>
-      <div className="calib-ruler" style={{ left: '125mm', top: '35mm', height: '100mm' }}>
+    <div className={`print-check ${rows.length ? '' : 'ok'}`}>
+      <b>Quality check — {check.filled} photo(s) on {check.pages} sheet(s)</b>
+      {rows.length === 0 ? (
+        <div>✓ Every photo prints sharp and fills its magnet.</div>
+      ) : (
+        rows.map((r) => (
+          <div key={r.key} className={`pc-row pc-${r.level}`}>
+            <span>
+              {r.icon} {r.text(check[r.key].length)}
+            </span>
+            <button type="button" className="link" onClick={() => onShow(check[r.key])}>
+              Show
+            </button>
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+// Drawn as one SVG in mm so every line lands exactly (HTML boxes get rounded to whole pixels when printing)
+function CalibrationPage({ page }) {
+  const W = page.width;
+  const H = page.height;
+  const line = { stroke: '#000', strokeWidth: 0.25, fill: 'none' };
+  const text = { fontFamily: 'Arial', fill: '#000' };
+  return (
+    <div className="calibration-page" style={{ width: `${W}mm`, height: `${H}mm` }}>
+      <svg width="100%" height="100%" viewBox={`0 0 ${W} ${H}`} style={{ display: 'block' }}>
+        <text x={15} y={20} fontSize={4.2} fontWeight={700} {...text}>
+          Printer calibration test
+        </text>
+        <text x={15} y={26} fontSize={3.2} {...text}>
+          Measure the boxes with a ruler. If they are not exact, set print scale to 100% / Actual size.
+        </text>
+        {/* 100 mm square: outer edge of the line = exact size */}
+        <rect x={15} y={35} width={100} height={100} {...line} />
+        <text x={65} y={86} fontSize={4} textAnchor="middle" {...text}>
+          100 × 100 mm
+        </text>
+        {/* 4 inch square */}
+        <rect x={15} y={145} width={101.6} height={101.6} {...line} />
+        <text x={65.8} y={197} fontSize={4} textAnchor="middle" {...text}>
+          4 × 4 in (101.6 mm)
+        </text>
+        {/* 100 mm ruler with 1 mm ticks */}
+        <line x1={125} y1={35} x2={125} y2={135} stroke="#000" strokeWidth={0.25} />
         {Array.from({ length: 101 }, (_, i) => (
-          <i key={i} style={{ top: `${i}mm`, width: i % 10 === 0 ? '6mm' : i % 5 === 0 ? '4mm' : '2mm' }} />
+          <line key={i} x1={125} y1={35 + i} x2={125 + (i % 10 === 0 ? 6 : i % 5 === 0 ? 4 : 2)} y2={35 + i} stroke="#000" strokeWidth={0.15} />
         ))}
-      </div>
+        {[0, 50, 100].map((v) => (
+          <text key={v} x={133} y={36.2 + v} fontSize={3} {...text}>
+            {v} mm
+          </text>
+        ))}
+        {/* Edge test: lines 1–5 mm from the left and top paper edges */}
+        {[1, 2, 3, 4, 5].map((d) => (
+          <g key={d}>
+            <line x1={d} y1={H - 60} x2={d} y2={H - 15} stroke="#000" strokeWidth={0.2} />
+            <line x1={W - 60 + d * 8} y1={d} x2={W - 55 + d * 8} y2={d} stroke="#000" strokeWidth={0.2} />
+          </g>
+        ))}
+        <text x={8} y={H - 40} fontSize={3} {...text}>
+          ← edge lines at 1, 2, 3, 4, 5 mm. The first line you can see is how close your printer can print.
+        </text>
+        <text x={8} y={H - 35} fontSize={3} {...text}>
+          Keep photos (and cut marks) at least that far from the paper edge, or use a margin of that size.
+        </text>
+      </svg>
     </div>
   );
 }

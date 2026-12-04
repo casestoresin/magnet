@@ -18,7 +18,10 @@ export async function GET(req) {
     const tag = searchParams.get('tag');
     const project = searchParams.get('project');
     const filter = {};
-    if (q) filter.$or = [{ name: { $regex: q, $options: 'i' } }, { tag: { $regex: q, $options: 'i' } }];
+    if (q) {
+      const safe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // search text, not a pattern
+      filter.$or = [{ name: { $regex: safe, $options: 'i' } }, { tag: { $regex: safe, $options: 'i' } }];
+    }
     if (tag) filter.tag = tag;
     if (project === 'none') filter.project = null;
     else if (isId(project)) filter.project = project;
