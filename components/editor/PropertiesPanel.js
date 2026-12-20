@@ -8,14 +8,11 @@ import { SHAPES } from '@/lib/presets';
 import TextPanel from './TextPanel';
 import { CornerRadius } from './LeftPanel';
 import OrderDetails from '@/components/OrderDetails';
+import ReturnPanel from '@/components/ReturnPanel';
+import { STATUS_OPTIONS, statusPatch } from '@/lib/returns';
 import { formatSize } from '@/lib/units';
 
-const STATUSES = [
-  { value: 'draft', label: 'Draft' },
-  { value: 'ready', label: 'Ready to print' },
-  { value: 'printed', label: 'Printed' },
-  { value: 'delivered', label: 'Shipped' },
-];
+const STATUSES = STATUS_OPTIONS;
 
 function CustomSize({ first, place, area, unit, set, lock, setLock }) {
   const w = first.imgW || place.visW;
@@ -86,11 +83,14 @@ export default function PropertiesPanel({ project, selection, layout, totalPages
       <aside className="right-panel no-print">
         <Section title="Order & customer">
           <OrderDetails value={project} onChange={(patch) => actions.patchRoot(patch)} compact orderId={project._id} />
-          <Select label="Status" value={project.status || 'draft'} onChange={(v) => actions.patchRoot({ status: v })} options={STATUSES} />
+          <Select label="Status" value={project.status || 'draft'} onChange={(v) => actions.patchRoot(statusPatch(project, v))} options={STATUSES} />
           <label className="field">
             <span className="field-label">Notes</span>
             <textarea className="input" rows={3} value={project.notes || ''} onChange={(e) => actions.patchRoot({ notes: e.target.value })} />
           </label>
+        </Section>
+        <Section title="Return / RTO" collapsible defaultOpen={!!project.ret}>
+          <ReturnPanel value={project} onChange={(patch) => actions.patchRoot(patch)} />
         </Section>
         <Section title="Summary">
           <ul className="summary">

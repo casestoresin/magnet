@@ -52,6 +52,7 @@ export async function GET(req) {
         amount: p.amount || '',
         paymentStatus: p.paymentStatus || 'pending',
         paidAt: p.paidAt || null,
+        ret: p.ret || null,
         product: p.product || '',
         photoCount: photoCount[String(p._id)] || 0,
         status: p.status,

@@ -6,12 +6,13 @@ import { useRouter } from 'next/navigation';
 import TopNav from '@/components/TopNav';
 import OrderDetails, { ORDER_FIELDS } from '@/components/OrderDetails';
 import { api } from '@/lib/api';
+import { STATUS_LABEL, RETURN_TYPES, stateLabel } from '@/lib/returns';
 import { PAGE_PRESETS, FRAME_PRESETS } from '@/lib/presets';
 import { thumbUrl } from '@/lib/image-url';
 import { formatSize, UNITS } from '@/lib/units';
 import { UnitInput } from '@/components/ui/Inputs';
 
-const STATUS_LABEL = { draft: 'Draft', ready: 'Ready', printed: 'Printed', delivered: 'Shipped' };
+// statuses incl. Returned / RTO live in lib/returns.js
 // one-tap next step on each order card
 const NEXT_STATUS = {
   draft: { to: 'printed', label: 'Mark printed ✓' },
@@ -128,7 +129,7 @@ export default function Dashboard() {
         (!q || [p.name, p.customer, p.orderNumber, p.phone, p.awb, p.city, p.pincode].join(' ').toLowerCase().includes(ql))
     )
     // orders still to do first, shipped ones last (each group keeps "latest first")
-    .sort((a, b) => (a.status === 'delivered') - (b.status === 'delivered'));
+    .sort((a, b) => ['delivered', 'returned', 'rto'].includes(a.status) - ['delivered', 'returned', 'rto'].includes(b.status));
 
   return (
     <>
@@ -292,16 +293,18 @@ export default function Dashboard() {
                 {p.preview.length ? p.preview.map((u, i) => <img key={i} src={thumbUrl(u)} alt="" />) : <span>No magnets yet</span>}
               </Link>
               <div className="project-info">
-                <div className="row between">
-                  <Link href={`/editor/${p._id}`}>
-                    <b>{p.orderNumber ? `#${p.orderNumber}` : p.name}</b>
+                <div className="card-title-row">
+                  <Link href={`/editor/${p._id}`} className="card-title">
+                    <b>{p.customer || p.name}</b>
+                    {p.orderNumber && <span className="card-order">#{p.orderNumber}</span>}
                   </Link>
                   <span className={`badge ${p.status}`}>{STATUS_LABEL[p.status] || p.status}</span>
                 </div>
-                {(p.customer || p.phone) && (
-                  <small>
-                    👤 {p.customer}
-                    {p.phone ? ` · ${p.phone}` : ''}
+                {p.phone && <small>📞 {p.phone}</small>}
+                {p.ret && (
+                  <small className={`ret-line tone-${p.ret.state === 'received_ok' ? 'good' : p.ret.state === 'in_transit' ? 'info' : 'bad'}`}>
+                    {RETURN_TYPES[p.ret.type]?.icon} {RETURN_TYPES[p.ret.type]?.short} · {stateLabel(p.ret.state)}
+                    {Number(p.ret.charge) > 0 ? ` · ₹${p.ret.charge} charge` : ''}
                   </small>
                 )}
                 {(p.city || p.pincode) && (

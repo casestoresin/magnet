@@ -20,6 +20,7 @@ const ProjectSchema = new mongoose.Schema(
     amount: { type: String, default: '' }, // order / invoice total (₹)
     paymentStatus: { type: String, default: 'pending' }, // pending | received — has the money reached the seller?
     paidAt: { type: Date, default: null },
+    ret: { type: Mixed, default: null }, // return / RTO details (lib/returns.js)
     label: { type: Mixed, default: null }, // { url, publicId, format, preview }
     manifest: { type: Mixed, default: null }, // { url, publicId, format, preview, manifestId, date }
     product: { type: String, default: '' },
