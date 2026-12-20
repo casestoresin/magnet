@@ -15,6 +15,9 @@ export default function TopNav() {
         <Link href="/" className={path === '/' ? 'active' : ''} aria-current={path === '/' ? 'page' : undefined}>
           Orders
         </Link>
+        <Link href="/customers" className={path === '/customers' ? 'active' : ''} aria-current={path === '/customers' ? 'page' : undefined}>
+          Customers
+        </Link>
         <Link href="/photos" className={path === '/photos' ? 'active' : ''} aria-current={path === '/photos' ? 'page' : undefined}>
           Photo library
         </Link>

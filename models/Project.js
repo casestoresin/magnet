@@ -17,6 +17,9 @@ const ProjectSchema = new mongoose.Schema(
     awb: { type: String, default: '' },
     payment: { type: String, default: '' },
     codAmount: { type: String, default: '' },
+    amount: { type: String, default: '' }, // order / invoice total (₹)
+    paymentStatus: { type: String, default: 'pending' }, // pending | received — has the money reached the seller?
+    paidAt: { type: Date, default: null },
     label: { type: Mixed, default: null }, // { url, publicId, format, preview }
     manifest: { type: Mixed, default: null }, // { url, publicId, format, preview, manifestId, date }
     product: { type: String, default: '' },

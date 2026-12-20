@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  serverExternalPackages: ['mongoose', 'cloudinary'],
+  serverExternalPackages: ['mongoose', 'cloudinary', 'pdfjs-dist'],
 };
 
 export default nextConfig;

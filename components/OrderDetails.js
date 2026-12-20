@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { api, uploadLabel } from '@/lib/api';
 import { parseLabel, parseManifest } from '@/lib/label-parse';
 
-export const ORDER_FIELDS = ['orderNumber', 'platform', 'customer', 'phone', 'address', 'city', 'state', 'pincode', 'courier', 'awb', 'payment', 'codAmount', 'product', 'sku'];
+export const ORDER_FIELDS = ['orderNumber', 'platform', 'customer', 'phone', 'address', 'city', 'state', 'pincode', 'courier', 'awb', 'payment', 'codAmount', 'amount', 'product', 'sku'];
 
 const PLATFORMS = ['Meesho', 'Shiprocket', 'Amazon', 'Flipkart', 'Shopify', 'Instagram', 'WhatsApp', 'Website', 'Offline / Shop'];
 
@@ -23,10 +23,11 @@ function labelToFields(p) {
     awb: p.awb,
     payment: p.payment,
     codAmount: p.codAmount,
+    amount: p.amount,
   };
 }
 
-const FIELD_NAMES = { orderNumber: 'Order number', platform: 'Platform', customer: 'Customer', phone: 'Phone', address: 'Address', city: 'City', state: 'State', pincode: 'Pincode', courier: 'Courier', awb: 'AWB', payment: 'Payment', codAmount: 'COD amount', product: 'Product', sku: 'SKU' };
+const FIELD_NAMES = { orderNumber: 'Order number', platform: 'Platform', customer: 'Customer', phone: 'Phone', address: 'Address', city: 'City', state: 'State', pincode: 'Pincode', courier: 'Courier', awb: 'AWB', payment: 'Payment', codAmount: 'COD amount', amount: 'Order amount', product: 'Product', sku: 'SKU' };
 
 const nonEmpty = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
 
@@ -345,6 +346,18 @@ export default function OrderDetails({ value, onChange, compact = false, orderId
           </select>
         </label>
         {value.payment === 'COD' && field('codAmount', 'COD amount (₹)', { inputMode: 'decimal' })}
+        {field('amount', 'Order amount (₹)', { inputMode: 'decimal', placeholder: 'from the label invoice' })}
+        <label className="field">
+          <span className="field-label">Payment received?</span>
+          <select
+            className={`input pay-${value.paymentStatus || 'pending'}`}
+            value={value.paymentStatus || 'pending'}
+            onChange={(e) => onChange({ paymentStatus: e.target.value, paidAt: e.target.value === 'received' ? new Date().toISOString() : null })}
+          >
+            <option value="pending">Not yet</option>
+            <option value="received">Yes — received</option>
+          </select>
+        </label>
       </div>
     </div>
   );

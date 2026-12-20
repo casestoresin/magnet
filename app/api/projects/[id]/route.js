@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 const EDITABLE = [
   'orderNumber', 'address', 'city', 'state', 'pincode', 'platform', 'courier', 'awb', 'payment', 'codAmount', 'label',
-  'manifest', 'product', 'sku', 'photoDpi',
+  'manifest', 'product', 'sku', 'photoDpi', 'amount', 'paymentStatus', 'paidAt',
   'name', 'customer', 'phone', 'notes', 'status', 'unit', 'page', 'frame', 'grid', 'marks', 'layoutMode', 'items', 'pageCount', 'slots'];
 
 const notFound = () => NextResponse.json({ error: 'Order not found' }, { status: 404 });
